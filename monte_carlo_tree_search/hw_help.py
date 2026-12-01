@@ -1,4 +1,5 @@
 import math
+import random
 
 
 def ucb(c: float, N: int, r: float, n: int) -> float:
@@ -123,4 +124,119 @@ def mcts() -> None:
     # A.print_tree()
 
 
-mcts()
+# Quick AI generated tic tac toe board
+class TicTacToe:
+    # Board indices:
+    # 0 | 1 | 2
+    # ---------
+    # 3 | 4 | 5
+    # ---------
+    # 6 | 7 | 8
+    WIN_LINES = [
+        (0, 1, 2),
+        (3, 4, 5),
+        (6, 7, 8),  # rows
+        (0, 3, 6),
+        (1, 4, 7),
+        (2, 5, 8),  # cols
+        (0, 4, 8),
+        (2, 4, 6),  # diagonals
+    ]
+
+    def __init__(self) -> None:
+        # 0 = empty, 1 = Player 1 (first), -1 = Player 2 (second)
+        self.board: list[int] = [0] * 9
+        self.current_player: int = 1
+
+    def get_valid_moves(self) -> list[int]:
+        return [i for i, val in enumerate(self.board) if val == 0]
+
+    def make_move(self, square: int) -> None:
+        if self.board[square] != 0:
+            raise ValueError(f"Square {square} is already occupied.")
+        self.board[square] = self.current_player
+        self.current_player *= -1
+
+    def check_winner(self) -> int | None:
+        """
+        Returns:
+             1 if Player 1 wins
+            -1 if Player 2 wins
+             0 if Tie
+            None if game is still in progress
+        """
+        for a, b, c in self.WIN_LINES:
+            total = self.board[a] + self.board[b] + self.board[c]
+            if total == 3:
+                return 1
+            if total == -3:
+                return -1
+
+        if 0 not in self.board:
+            return 0  # Tie
+
+        return None  # Still playing
+
+    def clone(self) -> "TicTacToe":
+        new_game = TicTacToe()
+        new_game.board = self.board[:]  # Shallow slice copies all 9 ints
+        new_game.current_player = self.current_player
+        return new_game
+
+
+def rollout_game(game: TicTacToe) -> int:
+    """
+    Return 1 if player 1 wins, -1 if player 2 wins or 0 if is a draw
+    """
+
+    while game.check_winner() is None:
+        moves: list[int] = game.get_valid_moves()
+        random.shuffle(x=moves)
+        move: int = moves[0]
+
+        game.make_move(square=move)
+
+    winner: int | None = game.check_winner()
+
+    if winner is None:
+        raise ValueError("Error, somehow the while loop ended yet the check_winner is still none")
+
+    return winner
+
+
+def tic_tac_toe() -> None:
+
+    itterations = 1000000
+
+    games_won_corner: list[int] = []
+    games_won_middle: list[int] = []
+    games_won_edge: list[int] = []
+
+    # Go in Corner
+    game = TicTacToe()
+    game.make_move(square=0)
+
+    for _ in range(itterations):
+        games_won_corner.append(rollout_game(game=game.clone()))
+
+    # Go in Middle
+    game = TicTacToe()
+    game.make_move(square=4)
+
+    for _ in range(itterations):
+        games_won_middle.append(rollout_game(game=game.clone()))
+
+    # Go on Edge
+    game = TicTacToe()
+    game.make_move(square=1)
+
+    for _ in range(itterations):
+        games_won_edge.append(rollout_game(game=game.clone()))
+
+    print(f"Corner Evaluation: {sum(games_won_corner) / len(games_won_corner)}")
+    print(f"Middle Evaluation: {sum(games_won_middle) / len(games_won_middle)}")
+    print(f"Edge Evaluation: {sum(games_won_edge) / len(games_won_edge)}")
+
+
+# mcts()
+tic_tac_toe()
