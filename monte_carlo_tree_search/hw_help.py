@@ -94,7 +94,7 @@ def mcts() -> None:
     G.add_child(child_node=M)
     # -----------------------------------
 
-    c = 10
+    c = 1
 
     curr_node: MCTSNode = A
 
@@ -105,10 +105,11 @@ def mcts() -> None:
         max_ucb_val: float = 0
         max_ucb_val_child: MCTSNode = curr_node.children[0]
 
+        N: int = curr_node.n
+
         print(f"curr_node={curr_node.name}")
 
         for curr_child in curr_node.children:
-            N: int = curr_child.get_total_n()
             curr_ucb_val = ucb(c, N, curr_child.r, curr_child.n)
 
             if curr_ucb_val > max_ucb_val:
@@ -119,7 +120,7 @@ def mcts() -> None:
 
         curr_node = max_ucb_val_child
 
-    # curr_node.print_tree()
+    # A.print_tree()
 
 
 mcts()
