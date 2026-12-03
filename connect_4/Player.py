@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import math
+import random
 import re
 from typing import Any
 
@@ -464,24 +465,69 @@ class MCTSNode:
         #   self.other_player_number
         #   Then we are done and the result is 1 (since this is from parent's perspective)
         #
+
+        if self.terminal and is_winning_state(self.board, self.other_player_number):
+            result = 1
+
         # Else-if this state is terminal AND is a winning state for self.player_number
         #   Then we are done and the result is -1 (since this is from parent's perspective)
         #
+
+        elif self.terminal and is_winning_state(self.board, player_num=self.player_number):
+            result = -1
+
         # Else-if this is not a terminal state
         # (if it is terminal and a tie (no-one won, then result is 0))
-        #   Then we need to perform the random rollout
-        #      1. Make a copy of the board to modify
-        #      2. Keep track of which player's turn it is (first turn is current nodes
-        #         self.player_number)
-        #      3. Until the game is over:
-        #            3.1  Make a random move for the player who's turn it is
-        #            3.2  Check to see if someone won or the game ended in a tie
-        #                 (Hint: you can check for a tie if there are no more valid moves)
-        #            3.3  If the game is over, store the result
-        #            3.4  If game is not over, change the player and continue the loop
-        #
+
+        elif self.terminal:
+            result = 0
+
+        elif not self.terminal:
+            #   Then we need to perform the random rollout
+            #      1. Make a copy of the board to modify
+
+            curr_board: Board = self.board.copy()
+
+            #      2. Keep track of which player's turn it is (first turn is current nodes
+            #         self.player_number)
+
+            curr_turn_player: int = self.player_number
+
+            #      3. Until the game is over:
+
+            while True:
+                #            3.1  Make a random move for the player who's turn it is
+
+                possible_moves: list[int] = get_valid_moves(curr_board)
+                random.shuffle(possible_moves)
+
+                make_move(curr_board, possible_moves[0], player_number=curr_turn_player)
+
+                #            3.2  Check to see if someone won or the game ended in a tie
+                #                 (Hint: you can check for a tie if there are no more valid moves)
+
+                if get_valid_moves(curr_board):  # Is tie
+                    break  # No winner
+
+                # Current player won
+                if is_winning_state(curr_board, self.player_number):
+                    self.w -= 1
+                    break
+
+                # Opponent won
+                if is_winning_state(curr_board, self.other_player_number):
+                    self.w += 1
+                    break
+
+                #            3.3  If the game is over, store the result
+                #            3.4  If game is not over, change the player and continue the loop
+
+                curr_turn_player: int = 0 if curr_turn_player == 1 else 1
+
         # Update this node's total reward (self.w) and visit count (self.n) values to reflect
         # this visit and result
+
+        self.n += 1
 
         # Back-propagate this result
         # You do this by calling back on the parent of this node with the result of this
@@ -490,7 +536,9 @@ class MCTSNode:
         # Tip: you need to negate the result to account for the fact that the other player
         #    is the actor in the parent node, and so the scores will be from the opposite
         #    perspective
-        pass
+
+        if self.parent is not None:
+            self.parent.back(score=result)
 
     def back(self, score: float) -> None:
         # This updates the stats for this node, then backpropagates things
