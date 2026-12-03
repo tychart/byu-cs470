@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -407,8 +408,10 @@ class MCTSNode:
         # YOUR MCTS TASK 1 CODE GOES HERE
 
         # To do: return the UCB for this node (look in __init__ to see the values you can use)
+        return self.ucb(c=self.c, N=N, r=self.w, n=self.n)
 
-        return 0
+    def ucb(self, c: float, N: int, r: float, n: int) -> float:
+        return r / n + c * math.sqrt(math.log(N) / n)
 
     def select(self) -> MCTSNode:
         # This recursive function combines the selection and expansion steps of the MCTS algorithm
@@ -455,7 +458,7 @@ class MCTSNode:
 
         # YOUR MCTS TASK 2 CODE GOES HERE
 
-        # Pseudocode in comments:
+        # Provided Pseudocode in comments:
         #################################
         # If this state is terminal (meaning the game is over) AND it is a winning state for
         #   self.other_player_number
