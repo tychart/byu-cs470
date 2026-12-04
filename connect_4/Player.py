@@ -82,7 +82,7 @@ class AIPlayer:
             return -1
 
         best_score: int = -MAX_VAL  # Well beyond the maximum score possible in a game
-        best_move: int = -1
+        best_move: int = moves[0]
 
         for move in moves:
             curr_board: Board = board.copy()
@@ -520,12 +520,16 @@ class MCTSNode:
                 #                 (Hint: you can check for a tie if there are no more valid moves)
 
                 # Current player won
-                if is_winning_state(curr_board, self.player_number):
+                if curr_turn_player == self.player_number and is_winning_state(
+                    curr_board, self.player_number
+                ):
                     result -= 1
                     break
 
                 # Opponent won
-                if is_winning_state(curr_board, self.other_player_number):
+                if curr_turn_player == self.other_player_number and is_winning_state(
+                    curr_board, self.other_player_number
+                ):
                     result += 1
                     break
 
