@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import multiprocessing as mp
 import sys
+import time
 from collections.abc import Callable
 from multiprocessing.connection import Connection
 
@@ -61,8 +62,12 @@ class Game:
     ai_turn_limit: int
     interactive: bool
     auto: bool
+    delay_ms: int
+    paused: bool
+    pending_after: str | None
     # Only created when the tkinter GUI is actually in use.
     player_string: tk.Label
+    pause_button: tk.Button
     c: tk.Canvas
 
     def __init__(
@@ -72,6 +77,7 @@ class Game:
         time: int,
         interactive: bool,
         auto: bool = False,
+        delay: float = 0.5,
     ) -> None:
         self.players = [player1, player2]
         self.colors = ["yellow", "red"]
@@ -83,8 +89,12 @@ class Game:
         self.loser = None
         self.ai_turn_limit = time
         self.interactive = interactive
-        # --auto: keep playing without waiting for a click / Enter between plies.
+        # auto: keep playing without waiting for a click / Enter between plies.
         self.auto = auto
+        # Seconds to pause between automatic plies (--delay).
+        self.delay_ms = max(0, int(round(delay * 1000)))
+        self.paused = False
+        self.pending_after: str | None = None
 
         global graphics
         if not interactive:
@@ -105,9 +115,14 @@ class Game:
                     column.append(self.c.create_oval(row, col, row + 100, col + 100, fill=""))
                 self.gui_board.append(column)
 
-            tk.Button(root, text="Next Move", command=self.make_move).pack()
             if self.auto:
-                self.c.after(50, self.auto_step)
+                # Auto mode: the board advances on its own, so the click-to-advance
+                # button is replaced by a pause/resume toggle.
+                self.pause_button = tk.Button(root, text="Pause", command=self.toggle_pause)
+                self.pause_button.pack()
+                self.schedule_next()
+            else:
+                tk.Button(root, text="Next Move", command=self.make_move).pack()
             root.mainloop()
         else:
             if interactive:
@@ -121,6 +136,9 @@ class Game:
                 if command == "x":
                     break
 
+            if self.interactive and self.auto and self.delay_ms:
+                time.sleep(self.delay_ms / 1000)
+
             self.make_move()
             if self.game_over:
                 break
@@ -128,18 +146,43 @@ class Game:
         if self.interactive:
             print("Game is over.  Thanks for playing")
 
-    def auto_step(self) -> None:
-        # --auto mode: play one ply, then give control back to the Tk event loop so the
-        # board actually repaints before the next ply starts.
-        if self.game_over:
+    def schedule_next(self) -> None:
+        # Queue the next automatic ply, leaving the Tk event loop free to repaint the
+        # board in the meantime.
+        if self.game_over or self.paused:
             return
-        self.make_move()
+        self.pending_after = self.c.after(self.delay_ms, self.auto_step)
+
+    def auto_step(self) -> None:
+        # auto mode: play one ply, then give control back to the Tk event loop so the
+        # board actually repaints before the next ply starts.
+        self.pending_after = None
+        if self.game_over or self.paused:
+            return
+        try:
+            self.make_move()
+        except Exception as e:  # a late or broken AI must not freeze the GUI mid-game
+            print(e)
+            self.game_over = True
         if self.game_over:
             # Let the final position be visible for a moment, then close the window so
             # mainloop() returns and the results get printed.
             self.c.after(2000, self.c.winfo_toplevel().destroy)
             return
-        self.c.after(10, self.auto_step)
+        self.schedule_next()
+
+    def toggle_pause(self) -> None:
+        if self.game_over:
+            return
+        self.paused = not self.paused
+        if self.paused:
+            if self.pending_after is not None:
+                self.c.after_cancel(self.pending_after)
+                self.pending_after = None
+            self.pause_button.configure(text="Resume")
+        else:
+            self.pause_button.configure(text="Pause")
+            self.auto_step()
 
     def make_move(self) -> None:
         if not self.game_over:
@@ -294,6 +337,7 @@ def play_game(
     interactive: bool,
     stats: dict[str, dict[str, int]],
     auto: bool = False,
+    delay: float = 0.5,
 ) -> None:
     """
     Creates player objects based on the string parameters that are passed
@@ -319,6 +363,7 @@ def play_game(
         time,
         interactive,
         auto,
+        delay,
     )
 
     # Update stats with winner, loser, or ties
@@ -340,6 +385,7 @@ def main(
     params1: str | None,
     params2: str | None,
     auto: bool = False,
+    delay: float = 0.5,
 ) -> None:
     # Set up this run of the program
 
@@ -394,6 +440,7 @@ def main(
             interactive,
             stats,
             auto,
+            delay,
         )
 
         # Reverse the order of the players
@@ -430,7 +477,21 @@ if __name__ == "__main__":
         "-a",
         "--auto",
         action="store_true",
-        help="Play every ply automatically instead of clicking 'Next Move' / pressing Enter",
+        help="Play every ply automatically (this is now the default; kept for compatibility)",
+    )
+    parser.add_argument(
+        "-m",
+        "--manual",
+        action="store_true",
+        help="Require a 'Next Move' click (GUI) or Enter press (terminal) between plies",
+    )
+    parser.add_argument(
+        "-d",
+        "--delay",
+        type=float,
+        default=0.5,
+        metavar="SECONDS",
+        help="Pause between automatic plies in seconds; 0 is as fast as possible (default: 0.5)",
     )
     parser.add_argument(
         "--no-gui",
@@ -438,6 +499,9 @@ if __name__ == "__main__":
         help="Draw the board in the terminal instead of opening the tkinter window",
     )
     args = parser.parse_args()
+
+    if args.auto and args.manual:
+        parser.error("-a/--auto and -m/--manual are mutually exclusive")
 
     if args.no_gui:
         graphics = False
@@ -449,5 +513,6 @@ if __name__ == "__main__":
         args.number,
         args.params1,
         args.params2,
-        auto=args.auto,
+        auto=args.auto or not args.manual,
+        delay=max(0.0, args.delay),
     )

@@ -151,8 +151,9 @@ def command(first: str, second: str, time_limit: int) -> list[str]:
     """The exact ConnectFour.py invocation for one game.
 
     `-n 1` means "one game, first-listed player moves first" (equivalent to
-    `uv run ConnectFour.py ab ab -p1 4 -p2 2 -n 1 --no-gui -a` on the console),
+    `uv run ConnectFour.py ab ab -p1 4 -p2 2 -n 1 --no-gui -a -d 0` on the console),
     which is what makes every game attributable to a move order.
+    `-d 0` keeps auto mode from pausing between plies.
     """
     p1type, p1param = player_args(first)
     p2type, p2param = player_args(second)
@@ -165,6 +166,8 @@ def command(first: str, second: str, time_limit: int) -> list[str]:
         "1",
         "--no-gui",
         "-a",
+        "-d",
+        "0",
         "-t",
         str(time_limit),
     ]

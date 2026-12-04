@@ -319,13 +319,24 @@ class HumanPlayer:
             if 0 in col:  # ty: ignore[unsupported-operator]  # ty types ndarray iteration as scalars
                 valid_cols.append(i)
 
-        move = int(input("Enter your move, Human: "))
+        while True:
+            raw = input("Enter your move, Human: ").strip()
 
-        while move not in valid_cols:
-            print(f"Column full, choose from:{valid_cols}")
-            move = int(input("Enter your move: "))
+            # Blank input (the old "press Enter to continue" habit) just asks again.
+            if not raw:
+                continue
 
-        return move
+            try:
+                move = int(raw)
+            except ValueError:
+                print(f"'{raw}' is not a number, choose from: {valid_cols}")
+                continue
+
+            if move not in valid_cols:
+                print(f"Column full or out of range, choose from: {valid_cols}")
+                continue
+
+            return move
 
 
 # CODE FOR MCTS
