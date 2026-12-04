@@ -160,7 +160,7 @@ class AIPlayer:
         """
 
         # How many iterations of MCTS will we do?
-        max_iterations = 1000  # Modify to work for you
+        max_iterations = self.max_iterations  # Set from the CLI parameter (default 1000)
 
         # Make the MCTS root node from the current board state
         root = MCTSNode(board, self.player_number, None)
@@ -420,7 +420,7 @@ class MCTSNode:
         # A terminal node, if this is the node selected
         # The new node added to the tree, if a leaf node is selected
 
-        max_ub = -np.inf  # Track the best upper bound found so far
+        max_ub: float = -np.inf  # Track the best upper bound found so far
         max_child: MCTSNode | None = None  # Track the best child found so far
 
         if self.terminal:
@@ -432,7 +432,7 @@ class MCTSNode:
             child = self.children[m]
             if child is None:
                 # If this child doesn't exist, then create it and return it
-                new_board = np.copy(self.board)  # Copy board/state for the new child
+                new_board: Board = np.copy(self.board)  # Copy board/state for the new child
                 make_move(new_board, m, self.player_number)  # Make the move in the state
 
                 # Create the child node
@@ -465,6 +465,8 @@ class MCTSNode:
         #   self.other_player_number
         #   Then we are done and the result is 1 (since this is from parent's perspective)
         #
+
+        result = 0
 
         if self.terminal and is_winning_state(self.board, self.other_player_number):
             result = 1
@@ -506,27 +508,29 @@ class MCTSNode:
                 #            3.2  Check to see if someone won or the game ended in a tie
                 #                 (Hint: you can check for a tie if there are no more valid moves)
 
-                if get_valid_moves(curr_board):  # Is tie
-                    break  # No winner
-
                 # Current player won
                 if is_winning_state(curr_board, self.player_number):
-                    self.w -= 1
+                    result -= 1
                     break
 
                 # Opponent won
                 if is_winning_state(curr_board, self.other_player_number):
-                    self.w += 1
+                    result += 1
                     break
+
+                # Is tie (no more valid moves and no winner)
+                if len(get_valid_moves(curr_board)) <= 0:
+                    break  # No winner
 
                 #            3.3  If the game is over, store the result
                 #            3.4  If game is not over, change the player and continue the loop
 
-                curr_turn_player: int = 0 if curr_turn_player == 1 else 1
+                curr_turn_player: int = 2 if curr_turn_player == 1 else 1
 
         # Update this node's total reward (self.w) and visit count (self.n) values to reflect
         # this visit and result
 
+        self.w += result
         self.n += 1
 
         # Back-propagate this result
@@ -538,7 +542,7 @@ class MCTSNode:
         #    perspective
 
         if self.parent is not None:
-            self.parent.back(score=result)
+            self.parent.back(score=-result)
 
     def back(self, score: float) -> None:
         # This updates the stats for this node, then backpropagates things
