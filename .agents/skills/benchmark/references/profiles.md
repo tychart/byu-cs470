@@ -101,6 +101,48 @@ seconds = { pattern = 'seconds=([\d.]+)', kind = "number", aggregate = "sum" }
 
 The wrapper is where project knowledge belongs; the harness stays generic.
 
+## connect_4 (one game per run, parallel)
+
+The MCTS questions need two things per run that `ConnectFour.py` does not print directly: a
+single game's outcome (one invocation normally plays `2n` games) and the root's visit
+counts. [one_game.py](../../../../connect_4/one_game.py) is the wrapper: it plays one headless
+game and prints `RESULT mcts|ab|tie` plus `V0..V6`/`SAMPLES`/`TOPSHARE` for the first move.
+Games are fully independent single-threaded processes, so `jobs` is set high.
+
+```toml
+command = ["uv", "run", "python", "one_game.py", "{config}", "-n", "1", "--no-gui", "-a", "-d", "0"]
+runs = 10
+jobs = 10
+timeout = 600
+fatal = ["Invalid move by player", "Traceback (most recent call last)"]
+
+configs = [
+  "mcts ab -p1 500:0.5 -p2 4",     # iterations:c , alpha-beta depth
+  "mcts ab -p1 500:1.414 -p2 4",
+  "mcts ab -p1 500:3.0 -p2 4",
+  "mcts ab -p1 500:100 -p2 4",     # control: visits should be uniform (500/7 each)
+]
+
+[metrics]
+win      = { pattern = '^RESULT mcts$', kind = "flag" }
+loss     = { pattern = '^RESULT ab$', kind = "flag" }
+tie      = { pattern = '^RESULT tie$', kind = "flag" }
+samples  = { pattern = '^SAMPLES (\d+)$', kind = "number" }
+v0       = { pattern = '^V0 (\d+)$', kind = "number" }
+# ... v1 and v2 are the same shape; don't forget column 6 ...
+topshare = { pattern = '^TOPSHARE ([\d.]+)$', kind = "number", breakdown = "win" }
+```
+
+Why it looks like this:
+
+- `-n 1` is the only iteration count that plays a single game, and with `-a` it does not
+  prompt, so one harness run is exactly one game and `runs` means games.
+- `samples` is a free correctness check: it must equal the iteration count and equal
+  `v0 + … + v6`. Every iteration is charged to exactly one root child.
+- The `c = 100` row is a control, not a candidate: at that value the exploration term
+  swamps `w/n` (which lives in `[-1, 1]`) and visits come out uniform, `500/7` each.
+- `fatal` catches the exact crash this project had (an agent returning column `-1`).
+
 ## Regex recipe box
 
 | Need | Pattern |

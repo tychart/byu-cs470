@@ -68,10 +68,26 @@ Precedence: `--config` > `--configs-file` > `configs` in the profile.
 | `--config STR` | One config string per occurrence |
 | `--configs-file PATH` | Matrix file (one config per line) **or** a profile to take `configs` from |
 | `--timeout S` | Seconds per run (default from profile) |
+| `-j`, `--jobs N` | Run up to N invocations at once (default: `jobs` in the profile, else 1) |
 | `--dry-run` | Print `command` + argv per config and exit |
 | `--visible` | Use the real display instead of auto-started Xvfb |
 | `--no-progress` | Hide tqdm bars |
 | `--format` | `tabulate` format: `pipe` (default markdown), `github`, `grid`, `psql` |
+
+## Parallelism
+
+`jobs` / `--jobs N` runs up to N invocations at once, and it is a straight wall-clock win
+whenever runs are independent — the normal case, since each run is its own process with no
+shared state. On a 12-thread machine, `-j 10` turned a 27-minute matrix into 5 minutes.
+
+- Each config's **first run still goes alone**, so a systematic failure (bad flag, crash,
+illegal move) stops that config before the rest of the budget is spent.
+- Keep `jobs = 1` when runs compete for one resource: `bayes_filter` binds a fixed port
+  (3333) and opens a Swing window, so parallel runs would collide.
+- `Avg s` remains per-run wall time (it excludes queueing), so it is still the number to
+  quote for "how long does one run take".
+- In-flight runs are killed on Ctrl-C **and** on SIGTERM. Each child is its own session, so
+  nothing else would reap them; a SIGKILL of the harness still leaves them to finish.
 
 ## Profile reference
 
@@ -80,6 +96,7 @@ command = ["./run.sh", "{config}"]   # string or list; {config} replaced verbati
 cwd     = "."                        # optional, relative to the profile file
 runs    = 100
 timeout = 60
+jobs    = 1                          # runs to execute at once; raise it for independent runs
 drain_ms = 300                       # reading time after an ends_run match
 kill_when_done = true                # kill the process group once a run ends
 fatal = ["Address already in use"]   # regexes; a match aborts the run as "error"
@@ -219,5 +236,6 @@ continues, so treating them as fatal drops valid runs.
 - `--games 3` run shows `Failed 0` and plausible rates.
 - One table row per config, `Avg s` roughly matches a hand-timed run.
 - `pgrep -af "BayesWorld|theRobot"` and `pgrep -a Xvfb` are empty afterwards.
-- Ctrl-C prints partial results and exits 130 with no stray processes.
+- Ctrl-C prints partial results and exits 130 with no stray processes (verified for both
+  SIGINT and SIGTERM, also with `--jobs` > 1).
 - `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check` pass.

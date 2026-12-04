@@ -27,6 +27,7 @@ class AIPlayer:
     other_player_number: int
     depth_limit: int
     max_iterations: int
+    c: float
 
     def __init__(self, player_number: int, name: str, ptype: str, param: str | None) -> None:
         self.player_number = player_number
@@ -50,9 +51,15 @@ class AIPlayer:
 
         # MCTS
         self.max_iterations = 1000  # Default max-iterations for MCTS - change if you desire
-        # Example of using command line param to overwrite max-iterations for MCTS
+        # Exploration constant used in the UCB calculation (sqrt(2) is the usual default)
+        self.c = math.sqrt(2)
+        # The command line param can override the iteration count, the exploration constant,
+        # or both: "1000" -> iterations only, "500:0.5" -> 500 iterations with c = 0.5
         if self.type == "mcts" and param:
-            self.max_iterations = int(param)
+            iterations_str, _, c_str = param.partition(":")
+            self.max_iterations = int(iterations_str)
+            if c_str:
+                self.c = float(c_str)
 
     def get_alpha_beta_move(self, board: Board) -> int:
         """
@@ -163,7 +170,7 @@ class AIPlayer:
         max_iterations = self.max_iterations  # Set from the CLI parameter (default 1000)
 
         # Make the MCTS root node from the current board state
-        root = MCTSNode(board, self.player_number, None)
+        root = MCTSNode(board, self.player_number, None, self.c)
 
         # Run our MCTS iterations
         for _ in range(max_iterations):
@@ -349,7 +356,13 @@ class MCTSNode:
     terminal: bool
     children: dict[int, MCTSNode | None]
 
-    def __init__(self, board: Board, player_number: int, parent: MCTSNode | None) -> None:
+    def __init__(
+        self,
+        board: Board,
+        player_number: int,
+        parent: MCTSNode | None,
+        c: float = math.sqrt(2),
+    ) -> None:
         self.board = board
         self.player_number = player_number
         self.other_player_number = 1 if player_number == 2 else 2
@@ -374,8 +387,9 @@ class MCTSNode:
         #       that is a +1.  (Since parent will be using our UCB value to make choice)
         self.w: float = 0
 
-        # c value to be used in the UCB calculation
-        self.c: float = np.sqrt(2)
+        # c value to be used in the UCB calculation (inherited from the parent so the
+        # whole tree uses the same exploration constant)
+        self.c: float = c
 
     def print_tree(self) -> None:
         # Debugging utility that will print the whole subtree starting at this node
@@ -447,7 +461,7 @@ class MCTSNode:
                 make_move(new_board, m, self.player_number)  # Make the move in the state
 
                 # Create the child node
-                new_child = MCTSNode(new_board, self.other_player_number, self)
+                new_child = MCTSNode(new_board, self.other_player_number, self, self.c)
                 self.children[m] = new_child
                 return new_child  # Return it
 

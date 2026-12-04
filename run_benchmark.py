@@ -24,6 +24,10 @@ Usage
         --config "-w mundo_maze -k -m 1.0 -s 1.0 -a -d 0"
     uv run python run_benchmark.py bayes_filter --configs-file matrix.txt
 
+``--jobs N`` runs up to N invocations at the same time and ``jobs = N`` in a profile sets
+the default.  Runs are independent processes, so this is a straight wall-clock win; keep
+it at 1 for a project whose runs contend for a shared resource (a fixed port, one window).
+
 ``configs-file`` holds one config string per line (``#`` comments and blank lines are
 ignored), so a matrix can be checked in next to the project and diffed. Pointing it at a
 profile (``benchmark.conf``) is detected and uses that profile's ``configs`` array.
@@ -60,10 +64,13 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import tomllib
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import FrameType
 from typing import NoReturn
 
 from tabulate import tabulate
@@ -83,6 +90,7 @@ TOP_LEVEL_KEYS = {
     "fatal",
     "configs",
     "metrics",
+    "jobs",
 }
 METRIC_KEYS = {"pattern", "kind", "aggregate", "ends_run", "breakdown"}
 AGGREGATES = ("mean", "sum", "min", "max")
@@ -120,6 +128,7 @@ class Profile:
     fatal: list[re.Pattern[str]]
     configs: list[str]
     metrics: list[Metric]
+    jobs: int = 1
 
 
 def fail(message: str) -> NoReturn:
@@ -167,6 +176,7 @@ def load_profile(path: Path) -> Profile:
         fatal=[re.compile(pattern) for pattern in as_string_list(data.get("fatal"), "fatal", path)],
         configs=as_string_list(data.get("configs"), "configs", path) or [""],
         metrics=metrics,
+        jobs=int(data.get("jobs", 1)),
     )
 
 
@@ -375,6 +385,25 @@ def terminate(proc: subprocess.Popen[bytes]) -> None:
             continue
 
 
+# Commands currently being read. Parallel runs live in worker threads, and a thread cannot
+# be interrupted, so Ctrl-C kills these directly instead of waiting out the games in flight.
+_ACTIVE: set[subprocess.Popen[bytes]] = set()
+_ACTIVE_LOCK = threading.Lock()
+
+
+def kill_active() -> None:
+    """Terminate every command currently running."""
+    with _ACTIVE_LOCK:
+        procs = list(_ACTIVE)
+    for proc in procs:
+        terminate(proc)
+
+
+def _interrupt_on_sigterm(signum: int, frame: FrameType | None) -> None:
+    """Route SIGTERM through the Ctrl-C cleanup path so no run is left behind."""
+    raise KeyboardInterrupt
+
+
 def extract_number(match: re.Match[str]) -> float | None:
     raw = match.group(1) if match.groups() else match.group(0)
     try:
@@ -461,10 +490,15 @@ def run_once(profile: Profile, config: str, env: dict[str, str]) -> Run:
     """Run the project once with this config string and classify the outcome."""
     argv = expand_command(profile.command, config)
     proc = spawn(argv, profile.directory, env)
-    result = capture(proc, profile, profile.timeout)
-
-    exit_code = proc.poll()
-    terminate(proc)
+    with _ACTIVE_LOCK:
+        _ACTIVE.add(proc)
+    try:
+        result = capture(proc, profile, profile.timeout)
+        exit_code = proc.poll()
+    finally:
+        with _ACTIVE_LOCK:
+            _ACTIVE.discard(proc)
+        terminate(proc)
 
     if result.kind == "ok" and exit_code not in (0, None) and not result.values:
         result.kind = "error"
@@ -559,6 +593,7 @@ def run_matrix(
     env: dict[str, str],
     progress: bool,
     results: list[ConfigResult],
+    jobs: int = 1,
 ) -> None:
     """Run every config and append the results (kept mutable so Ctrl-C can report them)."""
     for index, config in enumerate(configs, start=1):
@@ -568,19 +603,39 @@ def run_matrix(
 
         bar = tqdm(total=games, desc="runs", unit="run", disable=not progress, leave=False)
         with bar:
-            for played in range(games):
-                run = run_once(profile, config, env)
-                result.runs.append(run)
-                bar.update(1)
-                bar.set_postfix_str(progress_label(profile, result), refresh=False)
-                if played == 0 and run.kind == "error":
-                    # A dead first run is systematic (bad flag, compile error, busy port);
-                    # don't burn the whole budget on it.
-                    print(
-                        f"First run failed, skipping the rest:\n{run.detail}",
-                        file=sys.stderr,
-                    )
-                    break
+            # The first run always goes alone: a systematic failure (bad flag, compile
+            # error, illegal move) must not burn the whole budget in parallel.
+            first = run_once(profile, config, env)
+            result.runs.append(first)
+            bar.update(1)
+            bar.set_postfix_str(progress_label(profile, result), refresh=False)
+            if first.kind == "error":
+                print(
+                    f"First run failed, skipping the rest:\n{first.detail}",
+                    file=sys.stderr,
+                )
+                continue
+
+            remaining = games - 1
+            workers = min(jobs, remaining)
+            if workers <= 1:
+                for _ in range(remaining):
+                    result.runs.append(run_once(profile, config, env))
+                    bar.update(1)
+                    bar.set_postfix_str(progress_label(profile, result), refresh=False)
+                continue
+
+            # Runs are independent processes, so worker threads only ever block on I/O.
+            pool = ThreadPoolExecutor(max_workers=workers)
+            futures = [pool.submit(run_once, profile, config, env) for _ in range(remaining)]
+            try:
+                for future in as_completed(futures):
+                    result.runs.append(future.result())
+                    bar.update(1)
+                    bar.set_postfix_str(progress_label(profile, result), refresh=False)
+            finally:
+                # Do not block on Ctrl-C: kill the children and let the threads drain.
+                pool.shutdown(wait=False, cancel_futures=True)
 
 
 # --------------------------------------------------------------------------------------
@@ -622,6 +677,7 @@ class Options:
     configs_file: Path | None
     games: int | None
     timeout: float | None
+    jobs: int | None
     visible: bool
     show_progress: bool
     table_format: str
@@ -655,6 +711,13 @@ def parse_args(argv: list[str] | None) -> Options:
     parser.add_argument("--games", type=int, help="runs per config (default: `runs` in the config)")
     parser.add_argument("--timeout", type=float, help="seconds per run (default: config value)")
     parser.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        metavar="N",
+        help="run up to N invocations at once (default: `jobs` in the config, else 1)",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="print the command for every config and exit (no runs)",
@@ -675,6 +738,7 @@ def parse_args(argv: list[str] | None) -> Options:
         configs_file=args.configs_file,
         games=args.games,
         timeout=args.timeout,
+        jobs=args.jobs,
         visible=args.visible,
         show_progress=not args.no_progress,
         table_format=args.format,
@@ -707,6 +771,8 @@ def main(argv: list[str] | None = None) -> int:
     games = options.games if options.games is not None else profile.runs
     if options.timeout is not None:
         profile.timeout = options.timeout
+    if options.jobs is not None:
+        profile.jobs = options.jobs
 
     env = dict(os.environ)
     display_note = "visible windows"
@@ -722,20 +788,23 @@ def main(argv: list[str] | None = None) -> int:
 
     print(
         f"Project: {profile.directory} | command: {' '.join(profile.command)}"
-        f"\nRuns/config: {games} | configs: {len(configs)} | timeout: {profile.timeout:g}s"
-        f" | {display_note}"
+        f"\nRuns/config: {games} | configs: {len(configs)} | jobs: {profile.jobs}"
+        f" | timeout: {profile.timeout:g}s | {display_note}"
     )
     if profile.metrics:
         print(f"Metrics: {', '.join(f'{m.name} ({m.kind})' for m in profile.metrics)}")
 
     results: list[ConfigResult] = []
+    previous_sigterm = signal.signal(signal.SIGTERM, _interrupt_on_sigterm)
     try:
-        run_matrix(profile, configs, games, env, options.show_progress, results)
+        run_matrix(profile, configs, games, env, options.show_progress, results, profile.jobs)
     except KeyboardInterrupt:
+        kill_active()
         print("\nInterrupted; reporting the runs finished so far.", file=sys.stderr)
         print_table(profile, results, options.table_format)
         return 130
     finally:
+        signal.signal(signal.SIGTERM, previous_sigterm)
         if xvfb is not None:
             terminate(xvfb)
 
