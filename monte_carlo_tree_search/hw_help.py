@@ -21,14 +21,20 @@ def bandet_solve() -> None:
 
 # Just an ai generated represntation of the given tree
 class MCTSNode:
-    def __init__(self, name, n=0, r=0.0, parent=None):
+    def __init__(
+        self,
+        name: str,
+        n: int = 0,
+        r: float = 0.0,
+        parent: "MCTSNode | None" = None,
+    ) -> None:
         self.name = name
         self.n = n  # Number of visits
         self.r = r  # Total reward (can be negative)
         self.parent: MCTSNode | None = parent
         self.children: list[MCTSNode] = []
 
-    def add_child(self, child_node):
+    def add_child(self, child_node: "MCTSNode") -> "MCTSNode":
         child_node.parent = self
         self.children.append(child_node)
         return child_node
@@ -41,16 +47,16 @@ class MCTSNode:
             return self.n + self.parent.get_total_n()
 
     @property
-    def q_value(self):
+    def q_value(self) -> float:
         """Average reward (exploitation term used in MCTS)"""
         if self.n == 0:
             return 0.0
         return self.r / self.n
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"Node({self.name}, n={self.n}, r={self.r})"
 
-    def print_tree(self, level=0):
+    def print_tree(self, level: int = 0) -> None:
         """Helper method to visualize the tree in the console"""
         indent = "    " * level
         print(f"{indent}{self.name}: n={self.n}, r={self.r} (Q={self.q_value:.3f})")
@@ -69,7 +75,7 @@ def mcts() -> None:
     F = MCTSNode(name="F", n=59, r=41)
     G = MCTSNode(name="G", n=174, r=203)
     H = MCTSNode(name="H", n=60, r=-26)
-    I = MCTSNode(name="I", n=146, r=179)
+    I = MCTSNode(name="I", n=146, r=179)  # noqa: E741  # node letter from the assignment figure
     J = MCTSNode(name="J", n=39, r=23)
     K = MCTSNode(name="K", n=20, r=18)
     L = MCTSNode(name="L", n=75, r=88)

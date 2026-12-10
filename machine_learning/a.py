@@ -91,13 +91,15 @@ def find_optimal_theta_bgd(x: FloatArray, y: FloatArray, alpha: float) -> FloatA
         Learned parameters, one per column of x.
     """
     # Number of examples in the training set
-    m = x.shape[0]
+    m = x.shape[0]  # noqa: F841  # scaffolding: the BGD loop you write below uses m
 
     # Initialize theta to 0
     theta = np.zeros((x.shape[1], 1))
 
     # Reshape y
-    y.shape = (y.shape[0], 1)
+    # In-place on purpose: the caller's 1-D array has to become a column too,
+    # and y = y.reshape(...) would only rebind this local name.
+    y.shape = (y.shape[0], 1)  # ty: ignore[deprecated]  # in-place: caller relies on it
 
     #
     # YOUR CODE HERE TO COMPUTE OPTIMAL THETA USING
@@ -137,7 +139,7 @@ def linear_regression() -> None:
 
     # Reshape x to be a column vector
     if x.ndim == 1:
-        x.shape = (m, 1)
+        x = x.reshape(m, 1)
 
     # Augment data with column of ones
     # x is now the (m, 2) design matrix: x[:, 0] == 1 (intercept), x[:, 1] == age
@@ -170,11 +172,8 @@ def linear_regression() -> None:
     # Display the J surface
     # Each axis is a range of candidate values for one parameter.
     # t0: (100,) candidate theta_0 values; t1: (100,) candidate theta_1 values.
-    t0 = np.linspace(-3, 3, 100)
-    t1 = np.linspace(-1, 1, 100)
-
-    t0.shape = (len(t0), 1)
-    t1.shape = (len(t1), 1)
+    t0 = np.linspace(-3, 3, 100).reshape(-1, 1)
+    t1 = np.linspace(-1, 1, 100).reshape(-1, 1)
 
     T0, T1 = np.meshgrid(t0, t1)
 
@@ -183,9 +182,10 @@ def linear_regression() -> None:
     for i in range(len(t0)):
         for j in range(len(t1)):
             # Build one candidate theta as a (2, 1) column vector
-            t = np.hstack([t0[i], t1[j]])
-            t.shape = (2, 1)
-            J_vals[i, j] = JCost(x, t, y)
+            t = np.hstack([t0[i], t1[j]]).reshape(2, 1)
+            # .item(): JCost returns a 1x1 array, and numpy 2.5 raises rather
+            # than convert that into the scalar slot J_vals[i, j].
+            J_vals[i, j] = JCost(x, t, y).item()
 
     J_vals = J_vals.T
 
