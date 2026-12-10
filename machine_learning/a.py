@@ -80,8 +80,8 @@ def find_optimal_theta_bgd(x: FloatArray, y: FloatArray, alpha: float) -> FloatA
         Design matrix; column 0 is the all-ones intercept column, so for this
         dataset n == 2 and the ages live in x[:, 1].
     y : FloatArray, shape (m,)
-        True target values, one per row of x. Note this function reshapes y to
-        (m, 1) *in place* below, so the caller's array changes too.
+        True target values, one per row of x. Reshaped to a column vector below
+        (a *local* reshape: this function no longer mutates the caller's array).
     alpha : float
         Learning rate (step size) applied to every gradient descent update.
 
@@ -91,15 +91,14 @@ def find_optimal_theta_bgd(x: FloatArray, y: FloatArray, alpha: float) -> FloatA
         Learned parameters, one per column of x.
     """
     # Number of examples in the training set
-    m = x.shape[0]  # noqa: F841  # scaffolding: the BGD loop you write below uses m
+    m: int = x.shape[0]
 
-    # Initialize theta to 0
-    theta = np.zeros((x.shape[1], 1))
+    # Initialize theta to 0 (`theta` is an (n, 1) column, i.e. (2, 1) here)
+    theta: FloatArray = np.zeros((x.shape[1], 1))
 
-    # Reshape y
-    # In-place on purpose: the caller's 1-D array has to become a column too,
-    # and y = y.reshape(...) would only rebind this local name.
-    y.shape = (y.shape[0], 1)  # ty: ignore[deprecated]  # in-place: caller relies on it
+    # Reshape y to a column vector so that `x @ theta - y` stays (m, 1). With a
+    # 1-D y it would broadcast into an (m, m) matrix and quietly give nonsense.
+    y = y.reshape(m, 1)
 
     #
     # YOUR CODE HERE TO COMPUTE OPTIMAL THETA USING
@@ -135,18 +134,21 @@ def linear_regression() -> None:
 
     # Prepare the x data vector
     # Get the number of examples
-    m = x.shape[0]
+    m: int = x.shape[0]
 
-    # Reshape x to be a column vector
+    # Reshape x and y to be column vectors. Everything below works on (m, 1)
+    # columns; a 1-D y would also break JCost, because (m, 1) - (m,) broadcasts
+    # into an (m, m) matrix instead of computing 50 residuals.
     if x.ndim == 1:
         x = x.reshape(m, 1)
+    y = y.reshape(m, 1)
 
     # Augment data with column of ones
     # x is now the (m, 2) design matrix: x[:, 0] == 1 (intercept), x[:, 1] == age
     x = np.hstack([np.ones((m, 1)), x])
 
     # Run batch gradient descent to find the optimal theta
-    theta = find_optimal_theta_bgd(x, y, 0.07)
+    theta: FloatArray = find_optimal_theta_bgd(x, y, 0.07)
 
     # Print out what the optimal theta is
     print("Optimal Theta (BGD): ", theta)
@@ -160,12 +162,14 @@ def linear_regression() -> None:
 
     # Use normal equations to find optimal theta
     # Compare this to what your BGD found
-    theta_normal = find_optimal_theta_normal(x, y)
+    theta_normal: FloatArray = find_optimal_theta_normal(x, y)
     print("Optimal Theta (Normal)", theta_normal)
 
     # Use theta to predict values for age 3.5 and 7
-    pred3_5 = 0  # TODO: MAKE PREDICTION USING THETA (a scalar height in meters)
-    pred7 = 0  # TODO: MAKE PREDICTION USING THETA (a scalar height in meters)
+    # (annotated float on purpose: a prediction is a single number, so if you
+    # index theta into an array here ty will point at it)
+    pred3_5: float = 0  # TODO: MAKE PREDICTION USING THETA (a scalar height in meters)
+    pred7: float = 0  # TODO: MAKE PREDICTION USING THETA (a scalar height in meters)
     print("Predicted Height for age 3.5: ", pred3_5)
     print("Predicted Height for age 7.0: ", pred7)
 
@@ -178,7 +182,7 @@ def linear_regression() -> None:
     T0, T1 = np.meshgrid(t0, t1)
 
     # J_vals[i, j] will hold J(theta) for theta_0 = t0[i], theta_1 = t1[j]
-    J_vals = np.zeros((len(t0), len(t1)))
+    J_vals: FloatArray = np.zeros((len(t0), len(t1)))
     for i in range(len(t0)):
         for j in range(len(t1)):
             # Build one candidate theta as a (2, 1) column vector
