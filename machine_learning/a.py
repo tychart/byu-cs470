@@ -94,7 +94,7 @@ def find_optimal_theta_bgd(x: FloatArray, y: FloatArray, alpha: float) -> FloatA
     m: int = x.shape[0]
 
     # Initialize theta to 0 (`theta` is an (n, 1) column, i.e. (2, 1) here)
-    theta: FloatArray = np.zeros((x.shape[1], 1))
+    # theta: FloatArray = np.zeros((x.shape[1], 1))
 
     # Reshape y to a column vector so that `x @ theta - y` stays (m, 1). With a
     # 1-D y it would broadcast into an (m, m) matrix and quietly give nonsense.
@@ -105,7 +105,36 @@ def find_optimal_theta_bgd(x: FloatArray, y: FloatArray, alpha: float) -> FloatA
     # BATCH GRADIENT DESCENT
     #
 
-    return theta
+    # Convert from numpy stuff to normal python values
+    rows_raw: list[list[float]] = x.tolist()  # [[1.0, 2.0658], ...]  one list per boy
+
+    x_list: list[float] = [sublist[1] for sublist in rows_raw]
+    y_list: list[float] = y.ravel().tolist()  # [0.7791, 0.9160, ...] one float per boy
+
+    boys: list[tuple[float, float]] = list(zip(x_list, y_list, strict=False))
+
+    theta_norm: list[float] = [0.0, 0.0]
+
+    for _ in range(13000):
+        total_b: float = 0.0
+        total_m: float = 0.0
+        for age, height in boys:
+            curr_guess: float = theta_norm[1] * age + theta_norm[0]
+            guess_error: float = curr_guess - height  # The actual height of the boy
+
+            total_b += guess_error * 1.0  # x_0 is always 1
+            total_m += guess_error * age
+
+        avg_error_b: float = total_b / len(boys)
+        avg_error_m: float = total_m / len(boys)
+
+        theta_b_change_ammount: float = avg_error_b * alpha
+        theta_m_change_ammount: float = avg_error_m * alpha
+
+        theta_norm[0] -= theta_b_change_ammount
+        theta_norm[1] -= theta_m_change_ammount
+
+    return np.array([[theta_norm[0]], [theta_norm[1]]])
 
 
 def linear_regression() -> None:
@@ -170,6 +199,10 @@ def linear_regression() -> None:
     # index theta into an array here ty will point at it)
     pred3_5: float = 0  # TODO: MAKE PREDICTION USING THETA (a scalar height in meters)
     pred7: float = 0  # TODO: MAKE PREDICTION USING THETA (a scalar height in meters)
+
+    pred3_5: float = (np.array([[1.0, 3.5]]) @ theta).item()
+    pred7: float = (np.array([[1.0, 7.0]]) @ theta).item()
+
     print("Predicted Height for age 3.5: ", pred3_5)
     print("Predicted Height for age 7.0: ", pred7)
 
