@@ -2,24 +2,65 @@ import os
 
 import matplotlib.pyplot as plt
 import numpy as np
+from numpy.typing import NDArray
 
 # This is code from Dr. Chris Archibald for
 # the Machine Learning Programming Assignment
 # in CS 470 at BYU
 
+# `NDArray[np.float64]` is numpy's annotation for "a numpy array of floats".
+# Numpy's type system cannot express *shapes*, so every function/dataset below
+# documents its shape as (rows, columns) in the docstring instead.
+FloatArray = NDArray[np.float64]
 
-def JCost(X, theta, y):
+
+def JCost(X: FloatArray, theta: FloatArray, y: FloatArray) -> FloatArray:
     """
     Computes the least squares objective value for parameters theta
+
+    Parameters
+    ----------
+    X : FloatArray, shape (m, n)
+        Design matrix, one row per training example. Column 0 must be all 1s
+        (the intercept / bias term); column j > 0 holds feature j.
+    theta : FloatArray, shape (n, 1)
+        Model parameters (one weight per column of X).
+    y : FloatArray, shape (m, 1)
+        True target value for each training example. This must stay a *column*
+        vector: a plain (m,) array would broadcast (m, 1) - (m,) into an
+        (m, m) matrix and silently compute the wrong cost.
+
+    Returns
+    -------
+    FloatArray, shape (1, 1)
+        The cost J(theta) = (1 / (2m)) * sum_i (h_theta(x^(i)) - y^(i)) ** 2,
+        wrapped in a 1x1 array because it falls out of a matrix product. Use
+        `cost.item()` or `cost[0, 0]` to get a plain Python float; numpy 2.5
+        refuses to convert a 1x1 array to a scalar implicitly.
     """
     m = float(X.shape[0])  # Shape returns an int
     A = np.dot(X, theta) - y
     return (1 / (2 * m)) * np.dot(A.T, A)
 
 
-def find_optimal_theta_normal(x, y):
+def find_optimal_theta_normal(x: FloatArray, y: FloatArray) -> FloatArray:
     """
     Determines the optimal theta parameters in closed form
+
+    Solves the normal equations theta = (x^T x)^-1 x^T y directly, with no
+    iteration. Compare this result against what batch gradient descent finds.
+
+    Parameters
+    ----------
+    x : FloatArray, shape (m, n)
+        Design matrix; column 0 is the all-ones intercept column.
+    y : FloatArray, shape (m, 1)
+        True target values.
+
+    Returns
+    -------
+    FloatArray, shape (n, 1)
+        Optimal parameters, one per column of x.
     """
     xTx = np.dot(x.T, x)
     xTxi = np.linalg.inv(xTx)
@@ -27,11 +68,27 @@ def find_optimal_theta_normal(x, y):
     return np.dot(xTxixT, y)
 
 
-def find_optimal_theta_bgd(x, y, alpha):
+def find_optimal_theta_bgd(x: FloatArray, y: FloatArray, alpha: float) -> FloatArray:
     """
     This function should use Batch Gradient Descent to find the
     optimal theta parameters, given data x and labels y
     YOU COMPLETE THIS FUNCTION
+
+    Parameters
+    ----------
+    x : FloatArray, shape (m, n)
+        Design matrix; column 0 is the all-ones intercept column, so for this
+        dataset n == 2 and the ages live in x[:, 1].
+    y : FloatArray, shape (m,)
+        True target values, one per row of x. Note this function reshapes y to
+        (m, 1) *in place* below, so the caller's array changes too.
+    alpha : float
+        Learning rate (step size) applied to every gradient descent update.
+
+    Returns
+    -------
+    FloatArray, shape (n, 1)
+        Learned parameters, one per column of x.
     """
     # Number of examples in the training set
     m = x.shape[0]
@@ -50,7 +107,7 @@ def find_optimal_theta_bgd(x, y, alpha):
     return theta
 
 
-def linear_regression():
+def linear_regression() -> None:
     """
     This is the main function for the programming assignment
     It loads the data, calls the functions to find the optimal
@@ -63,6 +120,8 @@ def linear_regression():
     # Load the data for Task A
     x_file = "pa_ml_data" + os.path.sep + "ax.dat"
     y_file = "pa_ml_data" + os.path.sep + "ay.dat"
+    # np.loadtxt flattens a single-column file, so both start out shape (m,):
+    # x = the ages, y = the heights, m = 50 training examples.
     x = np.loadtxt(x_file)
     y = np.loadtxt(y_file)
 
@@ -81,6 +140,7 @@ def linear_regression():
         x.shape = (m, 1)
 
     # Augment data with column of ones
+    # x is now the (m, 2) design matrix: x[:, 0] == 1 (intercept), x[:, 1] == age
     x = np.hstack([np.ones((m, 1)), x])
 
     # Run batch gradient descent to find the optimal theta
@@ -102,12 +162,14 @@ def linear_regression():
     print("Optimal Theta (Normal)", theta_normal)
 
     # Use theta to predict values for age 3.5 and 7
-    pred3_5 = 0  # TODO: MAKE PREDICTION USING THETA
-    pred7 = 0  # TODO: MAKE PREDICTION USING THETA
+    pred3_5 = 0  # TODO: MAKE PREDICTION USING THETA (a scalar height in meters)
+    pred7 = 0  # TODO: MAKE PREDICTION USING THETA (a scalar height in meters)
     print("Predicted Height for age 3.5: ", pred3_5)
     print("Predicted Height for age 7.0: ", pred7)
 
     # Display the J surface
+    # Each axis is a range of candidate values for one parameter.
+    # t0: (100,) candidate theta_0 values; t1: (100,) candidate theta_1 values.
     t0 = np.linspace(-3, 3, 100)
     t1 = np.linspace(-1, 1, 100)
 
@@ -116,9 +178,11 @@ def linear_regression():
 
     T0, T1 = np.meshgrid(t0, t1)
 
+    # J_vals[i, j] will hold J(theta) for theta_0 = t0[i], theta_1 = t1[j]
     J_vals = np.zeros((len(t0), len(t1)))
     for i in range(len(t0)):
         for j in range(len(t1)):
+            # Build one candidate theta as a (2, 1) column vector
             t = np.hstack([t0[i], t1[j]])
             t.shape = (2, 1)
             J_vals[i, j] = JCost(x, t, y)
